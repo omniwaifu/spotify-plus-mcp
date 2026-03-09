@@ -1,0 +1,133 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.4.schema.json",
+  "manifest_version": "0.4",
+  "name": "spotify-plus-mcp",
+  "display_name": "Spotify Plus MCP Server",
+  "version": "0.3.0",
+  "description": "MCP server for Spotify playback control, search, playlists, and enhanced metadata",
+  "long_description": "A Spotify-focused MCP server that supports playback control, queue and playlist management, search, and enrichment from Last.fm and MusicBrainz.",
+  "author": {
+    "name": "Justin Malloy",
+    "email": "hi@justin.vc"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/omniwaifu/spotify-plus-mcp"
+  },
+  "homepage": "https://github.com/omniwaifu/spotify-plus-mcp",
+  "documentation": "https://github.com/omniwaifu/spotify-plus-mcp#readme",
+  "support": "https://github.com/omniwaifu/spotify-plus-mcp/issues",
+  "server": {
+    "type": "uv",
+    "entry_point": "src/spotify_plus_mcp/server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--project",
+        "${__dirname}",
+        "spotify-plus-mcp"
+      ],
+      "env": {
+        "SPOTIFY_CLIENT_ID": "${user_config.spotify_client_id}",
+        "SPOTIFY_CLIENT_SECRET": "${user_config.spotify_client_secret}",
+        "SPOTIFY_REDIRECT_URI": "${user_config.spotify_redirect_uri}",
+        "LASTFM_API_KEY": "${user_config.lastfm_api_key}",
+        "EXTERNAL_API_CALL_LIMIT": "${user_config.external_api_call_limit}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "SpotifyPlayback",
+      "description": "Manage playback state, resume playback, pause playback, and skip tracks"
+    },
+    {
+      "name": "SpotifyQueue",
+      "description": "Read the playback queue or add a track to it"
+    },
+    {
+      "name": "SpotifyGetInfo",
+      "description": "Fetch detailed information for a Spotify track, album, artist, or playlist"
+    },
+    {
+      "name": "SpotifySearch",
+      "description": "Search Spotify for tracks, albums, artists, or playlists"
+    },
+    {
+      "name": "SpotifyPlaylist",
+      "description": "List playlists, paginate playlist tracks, export full playlists, and modify playlist contents"
+    },
+    {
+      "name": "SpotifyAuthentication",
+      "description": "Check whether the server has a valid Spotify authentication session"
+    },
+    {
+      "name": "SpotifyEnhancedSearch",
+      "description": "Search Spotify and optionally enrich results with Last.fm and MusicBrainz metadata"
+    },
+    {
+      "name": "SpotifySimilarArtists",
+      "description": "Find similar artists using Last.fm collaborative filtering data"
+    }
+  ],
+  "keywords": [
+    "spotify",
+    "music",
+    "playback",
+    "playlist",
+    "search",
+    "mcp",
+    "lastfm",
+    "musicbrainz"
+  ],
+  "license": "MIT",
+  "privacy_policies": [],
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "python": ">=3.12"
+    }
+  },
+  "user_config": {
+    "spotify_client_id": {
+      "type": "string",
+      "title": "Spotify Client ID",
+      "description": "Client ID for your Spotify developer application",
+      "required": true
+    },
+    "spotify_client_secret": {
+      "type": "string",
+      "title": "Spotify Client Secret",
+      "description": "Client secret for your Spotify developer application",
+      "sensitive": true,
+      "required": true
+    },
+    "spotify_redirect_uri": {
+      "type": "string",
+      "title": "Spotify Redirect URI",
+      "description": "Redirect URI configured in your Spotify developer application",
+      "default": "http://127.0.0.1:8888/callback",
+      "required": false
+    },
+    "lastfm_api_key": {
+      "type": "string",
+      "title": "Last.fm API Key",
+      "description": "Optional Last.fm API key for similar artists and enriched metadata",
+      "sensitive": true,
+      "required": false
+    },
+    "external_api_call_limit": {
+      "type": "number",
+      "title": "External Metadata Result Limit",
+      "description": "Maximum number of results to enrich with external metadata during enhanced searches",
+      "default": 3,
+      "min": 1,
+      "required": false
+    }
+  }
+}

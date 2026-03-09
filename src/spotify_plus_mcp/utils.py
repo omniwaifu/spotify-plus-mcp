@@ -234,8 +234,7 @@ def validate(func: Callable[..., T]) -> Callable[..., T]:
             if hasattr(self, '_refresh_token') and self.config.get("refresh_token"):
                 if not self._refresh_token():
                     raise ValueError(
-                        "Authentication failed. Please use the Authentication tool with action 'get_auth_url' "
-                        "to start the OAuth flow, then use 'exchange_code' with the authorization code."
+                        "Authentication failed. Run 'python auth.py' or 'spotify-plus-mcp-auth' to complete Spotify OAuth."
                     )
                 # Reinitialize client with new token
                 self._init_spotify_client()
@@ -246,13 +245,11 @@ def validate(func: Callable[..., T]) -> Callable[..., T]:
                     self.auth_refresh()
                 except Exception as e:
                     raise ValueError(
-                        "Authentication failed. Please use the Authentication tool with action 'get_auth_url' "
-                        "to start the OAuth flow, then use 'exchange_code' with the authorization code."
+                        "Authentication failed. Run 'python auth.py' or 'spotify-plus-mcp-auth' to complete Spotify OAuth."
                     ) from e
             else:
                 raise ValueError(
-                    "Not authenticated. Please use the Authentication tool with action 'get_auth_url' "
-                    "to start the OAuth flow, then use 'exchange_code' with the authorization code."
+                    "Not authenticated. Run 'python auth.py' or 'spotify-plus-mcp-auth' to complete Spotify OAuth."
                 )
 
         # Handle device validation

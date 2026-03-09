@@ -142,7 +142,7 @@ class Playlist(ToolModel):
 
 class Authentication(ToolModel):
     """Check Spotify authentication status.
-    Note: To authenticate, run 'python auth.py' or 'spotify-mcp-auth' from the command line.
+    Note: To authenticate, run 'python auth.py' or 'spotify-plus-mcp-auth' from the command line.
     """
 
     action: str = Field(
@@ -214,8 +214,10 @@ async def handle_call_tool(
     name: str, arguments: dict | None
 ) -> list[types.TextContent | types.ImageContent | types.EmbeddedResource]:
     """Handle tool execution requests."""
+    arguments = arguments or {}
     logger.info(f"Tool called: {name} with arguments: {arguments}")
-    assert name[:7] == "Spotify", f"Unknown tool: {name}"
+    if not name.startswith("Spotify"):
+        raise ValueError(f"Unknown tool: {name}")
     try:
         match name[7:]:
             case "Playback":
@@ -501,11 +503,11 @@ async def handle_call_tool(
                         ]
                     case _:
                         return [
-                            types.TextContent(
-                                type="text",
-                                text=f"Unknown authentication action: {action}. Only 'check_auth' is supported. To authenticate, run 'python auth.py' from the command line.",
-                            )
-                        ]
+                                types.TextContent(
+                                    type="text",
+                                    text=f"Unknown authentication action: {action}. Only 'check_auth' is supported. To authenticate, run 'python auth.py' or 'spotify-plus-mcp-auth' from the command line.",
+                                )
+                            ]
             
             case "EnhancedSearch":
                 logger.info(f"Enhanced search with arguments: {arguments}")

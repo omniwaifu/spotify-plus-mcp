@@ -3,3 +3,8 @@
 __pycache__/
 .env
 .idea/
+.pytest_cache/
+.venv/
+*.mcpb
+dist/
+*.pyc

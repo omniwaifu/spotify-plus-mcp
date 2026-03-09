@@ -1,6 +1,6 @@
 # Spotify Plus MCP Server
 
-MCP server for Spotify control.
+MCP server for Spotify playback control, search, playlist management, and enhanced metadata.
 
 ## Features
 
@@ -26,6 +26,7 @@ MCP server for Spotify control.
 ```bash
 git clone https://github.com/omniwaifu/spotify-plus-mcp.git
 cd spotify-plus-mcp
+uv sync
 
 # Create .env
 echo "SPOTIFY_CLIENT_ID=your_client_id" > .env
@@ -36,7 +37,7 @@ echo "SPOTIFY_REDIRECT_URI=http://127.0.0.1:8888/callback" >> .env
 python auth.py
 ```
 
-Tokens saved to `~/.spotify-mcp/spotify-config.json`.
+Tokens are saved to `~/.spotify-plus-mcp/spotify-config.json`.
 
 ### 3. Configure MCP
 
@@ -66,6 +67,17 @@ Add to config:
 - Spotify Premium
 - Python 3.12+
 - uv
+
+## Build An MCP Bundle
+
+Packaged release artifacts use the `.mcpb` extension.
+
+```bash
+npx -y @anthropic-ai/mcpb@2.1.2 validate manifest.json
+npx -y @anthropic-ai/mcpb@2.1.2 pack . spotify-plus-mcp.mcpb
+```
+
+Open the resulting `.mcpb` file in Claude Desktop to install it.
 
 ## Playlist Export
 

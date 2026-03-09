@@ -1,9 +1,12 @@
 """Tests for external metadata client functionality."""
 
-import pytest
 import logging
-from unittest.mock import Mock, patch, MagicMock
-from src.spotify_mcp.external_metadata import ExternalMetadataClient, RateLimiter
+from unittest.mock import Mock, patch
+
+import pytest
+
+from spotify_plus_mcp.external_metadata import ExternalMetadataClient, RateLimiter
+from spotify_plus_mcp.utils import normalize_redirect_uri
 
 
 class TestRateLimiter:
@@ -20,13 +23,11 @@ class TestRateLimiter:
     @patch('time.sleep')
     def test_rate_limiter_waits_when_needed(self, mock_sleep, mock_time):
         """Test rate limiter sleeps when requests are too frequent."""
-        # Mock time progression
-        mock_time.side_effect = [0.0, 0.5, 0.5]  # First call, check time, set time
-        
         limiter = RateLimiter(rate_limit=1.0)
-        limiter._last_request = 0.0
+        limiter._last_request = 0.25
+        mock_time.side_effect = [0.75, 0.75]
         limiter.wait_if_needed()
-        
+
         # Should sleep for 0.5 seconds (1.0 - 0.5)
         mock_sleep.assert_called_once_with(0.5)
     
@@ -34,11 +35,9 @@ class TestRateLimiter:
     @patch('time.sleep')
     def test_rate_limiter_no_wait_when_not_needed(self, mock_sleep, mock_time):
         """Test rate limiter doesn't sleep when enough time has passed."""
-        # Mock time progression
-        mock_time.side_effect = [0.0, 2.0, 2.0]  # First call, check time, set time
-        
         limiter = RateLimiter(rate_limit=1.0)
         limiter._last_request = 0.0
+        mock_time.side_effect = [2.0, 2.0]
         limiter.wait_if_needed()
         
         # Should not sleep since 2.0 > 1.0
@@ -67,11 +66,11 @@ class TestExternalMetadataClient:
     
     def test_get_similar_artists_no_api_key(self, client):
         """Test get_similar_artists returns empty list when no API key."""
-        with patch('src.spotify_mcp.external_metadata.LASTFM_API_KEY', None):
+        with patch('spotify_plus_mcp.external_metadata.LASTFM_API_KEY', None):
             result = client.get_similar_artists("Test Artist")
             assert result == []
-    
-    @patch('src.spotify_mcp.external_metadata.LASTFM_API_KEY', 'test_key')
+
+    @patch('spotify_plus_mcp.external_metadata.LASTFM_API_KEY', 'test_key')
     def test_get_similar_artists_success(self, client):
         """Test successful similar artists retrieval."""
         mock_response_data = {
@@ -100,7 +99,7 @@ class TestExternalMetadataClient:
             assert result[0]['match_score'] == 0.85
             assert result[0]['image'] == 'image_url'
     
-    @patch('src.spotify_mcp.external_metadata.LASTFM_API_KEY', 'test_key')
+    @patch('spotify_plus_mcp.external_metadata.LASTFM_API_KEY', 'test_key')
     def test_get_similar_artists_empty_image_list(self, client):
         """Test similar artists with empty image list doesn't crash."""
         mock_response_data = {
@@ -129,7 +128,7 @@ class TestExternalMetadataClient:
     
     def test_get_similar_artists_api_error(self, client):
         """Test similar artists handles API errors gracefully."""
-        with patch('src.spotify_mcp.external_metadata.LASTFM_API_KEY', 'test_key'):
+        with patch('spotify_plus_mcp.external_metadata.LASTFM_API_KEY', 'test_key'):
             with patch.object(client.session, 'get') as mock_get:
                 mock_get.side_effect = Exception("API Error")
                 
@@ -153,17 +152,26 @@ class TestExternalMetadataClient:
     
     def test_enhanced_track_info_error_handling(self, client):
         """Test enhanced track info handles errors gracefully."""
-        with patch.object(client, '_get_lastfm_track_info') as mock_lastfm:
-            with patch.object(client, '_get_musicbrainz_track_info') as mock_mb:
-                mock_lastfm.side_effect = Exception("Last.fm error")
-                mock_mb.side_effect = Exception("MusicBrainz error")
+        with patch('spotify_plus_mcp.external_metadata.LASTFM_API_KEY', 'test_key'):
+            with patch.object(client, '_get_lastfm_track_info') as mock_lastfm:
+                with patch.object(client, '_get_musicbrainz_track_info') as mock_mb:
+                    mock_lastfm.side_effect = Exception("Last.fm error")
+                    mock_mb.side_effect = Exception("MusicBrainz error")
                 
-                result = client.get_enhanced_track_info("Artist", "Track")
+                    result = client.get_enhanced_track_info("Artist", "Track")
                 
-                assert result['artist'] == "Artist"
-                assert result['track'] == "Track"
-                assert result['lastfm_data'] is None
-                assert result['musicbrainz_data'] is None
+                    assert result['artist'] == "Artist"
+                    assert result['track'] == "Track"
+                    assert result['lastfm_data'] is None
+                    assert result['musicbrainz_data'] is None
                 
-                # Should log errors
-                assert client.logger.error.call_count == 2
+                    # Should log errors from both providers
+                    assert client.logger.error.call_count == 2
+
+
+def test_normalize_redirect_uri_converts_localhost():
+    """Spotify requires loopback IPs instead of localhost for OAuth callbacks."""
+    assert (
+        normalize_redirect_uri("http://localhost:8888/callback")
+        == "http://127.0.0.1:8888/callback"
+    )

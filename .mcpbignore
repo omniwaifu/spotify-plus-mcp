@@ -1,0 +1,16 @@
+.cache
+.cache/
+.env
+.git/
+.github/
+.idea/
+.pytest_cache/
+.venv/
+__pycache__/
+*.mcpb
+*.pyc
+dist/
+examples/
+lib/
+test/
+tests/

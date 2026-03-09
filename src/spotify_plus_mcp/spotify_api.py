@@ -386,6 +386,8 @@ class Client:
         Get current user's playlists.
         - limit: Max number of playlists to return.
         """
+        if self.username is None:
+            self.set_username()
         playlists = self.sp.current_user_playlists()
         if not playlists:
             raise ValueError("No playlists found.")
@@ -500,6 +502,7 @@ class Client:
             )
         except Exception as e:
             self.logger.error(f"Error adding tracks to playlist: {str(e)}")
+            raise
 
     @utils.ensure_username
     def remove_tracks_from_playlist(self, playlist_id: str, track_ids: List[str]):
@@ -522,6 +525,7 @@ class Client:
             )
         except Exception as e:
             self.logger.error(f"Error removing tracks from playlist: {str(e)}")
+            raise
 
     @utils.ensure_username
     def change_playlist_details(
@@ -547,6 +551,7 @@ class Client:
             self.logger.info(f"Response from changing playlist details: {response}")
         except Exception as e:
             self.logger.error(f"Error changing playlist details: {str(e)}")
+            raise
 
     def get_devices(self) -> dict:
         return self.sp.devices()["devices"]
