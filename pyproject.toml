@@ -36,6 +36,7 @@ spotify-plus-mcp = { workspace = true }
 [project.scripts]
 spotify-plus-mcp = "spotify_plus_mcp:main"
 spotify-plus-mcp-auth = "spotify_plus_mcp.auth_cli:main"
+spotify-plus-radio = "spotify_plus_mcp.radio_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spotify_plus_mcp"]

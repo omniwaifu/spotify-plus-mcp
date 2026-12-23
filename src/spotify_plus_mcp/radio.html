@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#fff, #141414);
+    --text: light-dark(#161616, #f2f2f2);
+    --muted: light-dark(#5f5f5f, #a6a6a6);
+    --line: light-dark(#dcdcdc, #333);
+    --problem: light-dark(#a32012, #ff9b8c);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0 auto;
+    max-width: 960px;
+    padding: 32px 24px 64px;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, sans-serif;
+  }
+  a { color: inherit; text-underline-offset: 3px; }
+  h1, h2, p, ol { margin: 0; }
+  header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 32px; }
+  header h1 { font-size: 20px; }
+  .muted { color: var(--muted); }
+  #problem { color: var(--problem); margin-bottom: 24px; }
+  #song { display: grid; grid-template-columns: 320px 1fr; gap: 32px; }
+  #art { width: 100%; aspect-ratio: 1; border-radius: 4px; background: var(--line); display: block; }
+  #lists h2 { font-size: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  #title { font-size: 32px; line-height: 1.15; text-wrap: balance; }
+  #note { font-size: 20px; margin-top: 24px; max-width: 34em; white-space: pre-line; }
+  progress { appearance: none; width: 100%; height: 4px; border: 0; display: block; margin-top: 16px; background: var(--line); }
+  progress::-webkit-progress-bar { background: var(--line); }
+  progress::-webkit-progress-value { background: var(--text); }
+  progress::-moz-progress-bar { background: var(--text); }
+  #times { display: flex; justify-content: space-between; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  button, input {
+    font: inherit; color: inherit; background: transparent;
+    border: 1px solid light-dark(#8a8a8a, #707070); border-radius: 6px; padding: 8px 14px;
+  }
+  button { cursor: pointer; }
+  button:hover { background: var(--line); }
+  button.main { background: var(--text); color: var(--bg); border-color: var(--text); }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  #link { align-self: center; margin-left: 8px; }
+  #request input { flex: 1; min-width: 200px; }
+  #lists { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 48px; }
+  ol { list-style: none; padding: 0; }
+  li { padding: 8px 0; }
+  li .muted { display: block; font-size: 14px; }
+  @media (max-width: 700px) {
+    #song, #lists { grid-template-columns: 1fr; }
+    #art { max-width: 320px; }
+  }
+</style>
+
+<header>
+  <h1 id="show">Radio</h1>
+  <span id="dj" class="muted"></span>
+</header>
+<p id="problem" role="alert" hidden></p>
+<p id="empty"></p>
+
+<main id="song" hidden>
+  <img id="art" alt="">
+  <div>
+    <h2 id="title"></h2>
+    <p id="artists"></p>
+    <p id="album" class="muted"></p>
+    <progress id="bar" aria-label="Song progress"></progress>
+    <div id="times" class="muted"><span id="elapsed"></span><span id="length"></span></div>
+    <p id="note" aria-live="polite"></p>
+    <div class="row">
+      <button id="toggle" class="main"></button>
+      <button id="skip">Skip</button>
+      <button id="stop">End show</button>
+      <a id="link" target="_blank" rel="noopener">Open in Spotify</a>
+    </div>
+  </div>
+</main>
+
+<form id="request" class="row" hidden>
+  <input id="message" autocomplete="off" aria-label="Message to the DJ" placeholder="Something slower, more like this…">
+  <button>Tell the DJ</button>
+</form>
+<p id="delivery" class="muted" role="status"></p>
+
+<div class="row"><button id="connect">Play in this tab</button></div>
+
+<div id="lists">
+  <section id="upcoming" hidden><h2>Up next</h2><ol></ol></section>
+  <section id="played" hidden><h2>Earlier</h2><ol></ol></section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let state, receivedAt = 0, player, problem = "";
+
+const clock = ms => {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+function show(next) {
+  state = next;
+  receivedAt = performance.now();
+  const song = state.current;
+  $("show").textContent = state.show ?? "Radio";
+  $("dj").textContent = state.show ? `with ${state.dj}` : "";
+  document.title = song ? `${song.title} – ${song.artists}` : state.show ?? "Radio";
+
+  const message = problem || state.error;
+  $("problem").hidden = !message;
+  if ($("problem").textContent !== message) $("problem").textContent = message ?? "";
+
+  $("empty").hidden = !!song;
+  $("empty").textContent = !state.show
+    ? "Ask Claude, Codex or Gemini to start a radio show."
+    : state.upcoming.length ? "Starting the next song…" : "Waiting for the DJ to pick a song.";
+
+  $("song").hidden = !song;
+  if (song) {
+    for (const key of ["title", "artists", "album", "note"])
+      if ($(key).textContent !== song[key]) $(key).textContent = song[key];
+    if (song.art && $("art").src !== song.art) $("art").src = song.art;
+    $("art").alt = `Cover of ${song.album}`;
+    $("link").href = song.url;
+    $("bar").max = song.duration_ms;
+    $("length").textContent = clock(song.duration_ms);
+    $("toggle").textContent = { playing: "Pause", away: "Return to the show" }[state.status] ?? "Play";
+  }
+
+  $("request").hidden = !state.show;
+  $("delivery").textContent = !state.show || !state.unread_messages ? ""
+    : state.dj_waiting ? "Sent to the DJ."
+    : "The DJ hasn't seen this yet. If nothing changes, ask your AI app to check the radio.";
+  list("upcoming", state.upcoming);
+  list("played", state.played);
+  tick();
+}
+
+const listed = {};
+function list(id, songs) {
+  // Rebuilding an unchanged list would drop keyboard focus.
+  const key = JSON.stringify(songs);
+  if (listed[id] === key) return;
+  listed[id] = key;
+  $(id).hidden = !songs.length;
+  $(id).querySelector("ol").replaceChildren(...songs.map(song => {
+    const item = document.createElement("li"), link = document.createElement("a"), by = document.createElement("span");
+    link.href = song.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = song.title;
+    by.className = "muted";
+    by.textContent = song.artists;
+    item.append(link, by);
+    return item;
+  }));
+}
+
+function tick() {
+  const song = state?.current;
+  if (!song) return;
+  const elapsed = state.status === "playing" ? performance.now() - receivedAt : 0;
+  const now = Math.min(song.progress_ms + elapsed, song.duration_ms);
+  $("bar").value = now;
+  $("elapsed").textContent = clock(now);
+}
+
+async function refresh() {
+  try {
+    const response = await fetch("/state");
+    if (problem === "The radio isn't running.") problem = "";
+    show(await response.json());
+  } catch {
+    problem = "The radio isn't running.";
+    if (state) show({ ...state, status: "paused" });
+    else { $("problem").hidden = false; $("problem").textContent = problem; }
+  }
+}
+
+async function send(action, extra = {}) {
+  const response = await fetch("/control", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...extra }),
+  });
+  const body = await response.json();
+  problem = response.ok ? "" : body.error;
+  if (response.ok) show(body); else refresh();
+  return response.ok;
+}
+
+$("toggle").onclick = () => send(state.status === "playing" ? "pause" : "resume");
+$("skip").onclick = () => send("skip");
+$("stop").onclick = () => send("stop");
+$("request").onsubmit = async event => {
+  event.preventDefault();
+  const text = $("message").value.trim();
+  if (text && await send("message", { text })) $("message").value = "";
+};
+
+$("connect").onclick = () => {
+  $("connect").disabled = true;
+  $("connect").textContent = "Connecting…";
+  const fail = message => {
+    player?.disconnect();
+    player = null;
+    problem = message;
+    $("connect").disabled = false;
+    $("connect").textContent = "Play in this tab";
+    refresh();
+  };
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    player = new Spotify.Player({
+      name: "Radio",
+      volume: 0.5,
+      getOAuthToken: async use => use((await (await fetch("/token")).json()).token),
+    });
+    player.addListener("ready", ({ device_id }) => {
+      $("connect").parentElement.hidden = true;
+      send("device", { id: device_id });
+    });
+    player.addListener("not_ready", () => {
+      $("connect").parentElement.hidden = false;
+      send("device", { id: null }).then(() => fail("This tab lost its connection to Spotify."));
+    });
+    player.addListener("initialization_error", () => fail("This browser can't play Spotify. Open the Spotify app instead."));
+    player.addListener("authentication_error", () => fail("Spotify refused the login. Run spotify-plus-mcp-auth again."));
+    player.addListener("account_error", () => fail("Spotify Premium is required to play here."));
+    player.addListener("autoplay_failed", () => { problem = "The browser blocked playback. Press Play."; refresh(); });
+    player.activateElement();
+    player.connect();
+  };
+  if (window.Spotify) return window.onSpotifyWebPlaybackSDKReady();
+  const script = document.createElement("script");
+  script.src = "https://sdk.scdn.co/spotify-player.js";
+  script.onerror = () => { script.remove(); fail("Couldn't reach Spotify."); };
+  document.body.append(script);
+};
+
+addEventListener("pagehide", () => {
+  if (player) navigator.sendBeacon("/control", new Blob(['{"action":"device","id":null}'], { type: "application/json" }));
+});
+setInterval(refresh, 2000);
+setInterval(tick, 500);
+refresh();
+</script>
+</html>

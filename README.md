@@ -62,6 +62,33 @@ Add to config:
 }
 ```
 
+## Radio
+
+An AI picks songs and writes a note for each one. A local page shows the notes while
+Spotify plays the music.
+
+Radio is a separate MCP server. It never sends the AI anything Spotify returns: the AI
+names songs from its own knowledge and only hears back which ones weren't found. To keep
+it that way, don't enable the `spotify` server above in the same AI session.
+
+```bash
+just login   # log in again if you logged in before radio was added
+just radio   # leave this running
+just open
+```
+
+On the page, press **Play in this tab**, or keep a Spotify app open.
+Set `RADIO_PORT` to use another port.
+
+Connect any of these, then ask it to start a show:
+
+```bash
+just connect claude   # or codex, gemini
+```
+
+The AI has to keep its turn going to hear requests and add songs. If it stops, the queued
+songs finish and the show waits; ask it to check the radio.
+
 ## Requirements
 
 - Spotify Premium
