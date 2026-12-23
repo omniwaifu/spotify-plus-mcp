@@ -28,6 +28,9 @@ def setup_logger():
         def info(self, message):
             print(f"[INFO] {message}", file=sys.stderr)
 
+        def warning(self, message):
+            print(f"[WARNING] {message}", file=sys.stderr)
+
         def error(self, message):
             print(f"[ERROR] {message}", file=sys.stderr)
 
@@ -91,7 +94,7 @@ class GetInfo(ToolModel):
     item_uri: str = Field(
         description="URI of the item to get information about. "
         + "If 'playlist' or 'album', returns its tracks. "
-        + "If 'artist', returns albums and top tracks."
+        + "If 'artist', returns albums."
     )
 
 
@@ -105,7 +108,7 @@ class Search(ToolModel):
         + "or comma-separated combination)",
     )
     limit: Optional[int] = Field(
-        default=10, description="Maximum number of items to return"
+        default=10, description="Maximum number of items to return (Spotify allows up to 10)"
     )
 
 

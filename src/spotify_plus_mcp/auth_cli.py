@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import requests
 from dotenv import load_dotenv
 
+from .utils import write_private_json
 
 CONFIG_DIR = Path.home() / ".spotify-plus-mcp"
 CONFIG_FILE = CONFIG_DIR / "spotify-config.json"
@@ -95,8 +96,7 @@ def load_config():
 
 def save_config(config):
     """Save configuration to file."""
-    with open(CONFIG_FILE, "w") as f:
-        json.dump(config, f, indent=2)
+    write_private_json(CONFIG_FILE, config)
     print(f"Configuration saved to {CONFIG_FILE}")
 
 
@@ -129,6 +129,10 @@ def exchange_code_for_token(code, config):
 def run_auth_server(port=8888):
     """Run the authorization flow."""
     config = load_config()
+    config["client_id"] = config.get("client_id") or os.getenv("SPOTIFY_CLIENT_ID")
+    config["client_secret"] = config.get("client_secret") or os.getenv(
+        "SPOTIFY_CLIENT_SECRET"
+    )
 
     if not config.get("client_id") or not config.get("client_secret"):
         print("Error: Spotify credentials not configured.")
@@ -154,6 +158,8 @@ def run_auth_server(port=8888):
         "user-read-recently-played",
         "user-library-modify",
         "user-library-read",
+        "user-read-email",  # the Web Playback SDK requires these two
+        "user-read-private",
     ]
 
     params = {

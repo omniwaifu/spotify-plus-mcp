@@ -1,4 +1,7 @@
+import json
+import os
 from collections import defaultdict
+from pathlib import Path
 from typing import Optional, Dict
 import functools
 from typing import Callable, TypeVar
@@ -8,6 +11,14 @@ from urllib.parse import quote, urlparse, urlunparse
 from requests import RequestException
 
 T = TypeVar("T")
+
+
+def write_private_json(path: Path, data: dict) -> None:
+    """Write JSON that only the current user can read."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with open(fd, "w") as f:
+        os.fchmod(f.fileno(), 0o600)
+        json.dump(data, f, indent=2)
 
 
 def normalize_redirect_uri(url: str) -> str:
@@ -32,6 +43,7 @@ def parse_track(track_item: dict, detailed=False) -> Optional[dict]:
     narrowed_item = {
         "name": track_item["name"],
         "id": track_item["id"],
+        "duration_ms": track_item.get("duration_ms"),
     }
 
     if "is_playing" in track_item:
@@ -39,8 +51,7 @@ def parse_track(track_item: dict, detailed=False) -> Optional[dict]:
 
     if detailed:
         narrowed_item["album"] = parse_album(track_item.get("album"))
-        for k in ["track_number", "duration_ms"]:
-            narrowed_item[k] = track_item.get(k)
+        narrowed_item["track_number"] = track_item.get("track_number")
 
     if not track_item.get("is_playable", True):
         narrowed_item["is_playable"] = False
@@ -73,19 +84,19 @@ def parse_artist(artist_item: dict, detailed=False) -> Optional[dict]:
 def parse_playlist(playlist_item: dict, username, detailed=False) -> Optional[dict]:
     if not playlist_item:
         return None
+    # The February 2026 API renamed "tracks" to "items" and only sends it for
+    # playlists the user can read.
+    contents = playlist_item.get("items") or playlist_item.get("tracks") or {}
     narrowed_item = {
         "name": playlist_item["name"],
         "id": playlist_item["id"],
         "owner": playlist_item["owner"]["display_name"],
         "user_is_owner": playlist_item["owner"]["display_name"] == username,
-        "total_tracks": playlist_item["tracks"]["total"],
+        "total_tracks": contents.get("total"),
     }
     if detailed:
         narrowed_item["description"] = playlist_item.get("description")
-        tracks = []
-        for t in playlist_item["tracks"]["items"]:
-            tracks.append(parse_track(t["track"]))
-        narrowed_item["tracks"] = tracks
+        narrowed_item["tracks"] = parse_tracks(contents.get("items", []))
 
     return narrowed_item
 
@@ -160,10 +171,10 @@ def parse_tracks(items: Dict) -> list:
         List of parsed tracks
     """
     tracks = []
-    for idx, item in enumerate(items):
-        if not item:
-            continue
-        tracks.append(parse_track(item["track"]))
+    for item in items:
+        track = item and (item.get("item") or item.get("track"))
+        if track:
+            tracks.append(parse_track(track))
     return tracks
 
 

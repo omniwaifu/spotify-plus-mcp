@@ -49,6 +49,20 @@ SCOPES = [
 ]
 
 
+class StoredTokenAuth:
+    """Hands Spotipy the stored token for each request, renewing it when it expires."""
+
+    def __init__(self, client: "Client"):
+        self.client = client
+
+    def get_access_token(self, as_dict=False) -> str:
+        if self.client._is_token_expired() and not self.client._refresh_token():
+            raise ValueError(
+                "Spotify login expired. Run 'spotify-plus-mcp-auth' to log in again."
+            )
+        return self.client.config["access_token"]
+
+
 class Client:
     def __init__(self, logger: logging.Logger):
         """Initialize Spotify client with necessary permissions"""
@@ -88,8 +102,7 @@ class Client:
         if config is None:
             config = self.config
         try:
-            with open(CONFIG_FILE, 'w') as f:
-                json.dump(config, f, indent=2)
+            utils.write_private_json(CONFIG_FILE, config)
             self.logger.info(f"Saved config to {CONFIG_FILE}")
         except Exception as e:
             self.logger.error(f"Error saving config: {e}")
@@ -98,19 +111,8 @@ class Client:
         """Initialize Spotify client with stored or new tokens."""
         scope = "user-library-read,user-read-playback-state,user-modify-playback-state,user-read-currently-playing,playlist-read-private,playlist-read-collaborative,playlist-modify-private,playlist-modify-public"
         
-        # Check if we have stored tokens
-        if self.config.get("access_token") and not self._is_token_expired():
-            # Use stored access token directly
-            self.sp = spotipy.Spotify(auth=self.config["access_token"])
-            self.logger.info("Using stored access token")
-        elif self.config.get("refresh_token"):
-            # Try to refresh the token
-            if self._refresh_token():
-                self.sp = spotipy.Spotify(auth=self.config["access_token"])
-                self.logger.info("Refreshed and using new access token")
-            else:
-                # Fall back to OAuth flow
-                self._init_oauth_client(scope)
+        if self.config.get("access_token"):
+            self.sp = spotipy.Spotify(auth_manager=StoredTokenAuth(self))
         else:
             # No tokens, use OAuth flow
             self._init_oauth_client(scope)
@@ -145,6 +147,11 @@ class Client:
     
     def _refresh_token(self) -> bool:
         """Refresh the access token using the refresh token."""
+        # Another server process may have renewed the shared login already.
+        self.config = self._load_config()
+        if not self._is_token_expired():
+            return True
+
         refresh_token = self.config.get("refresh_token")
         if not refresh_token:
             return False
@@ -217,7 +224,7 @@ class Client:
         """
         if self.username is None:
             self.set_username()
-        results = self.sp.search(q=query, limit=limit, type=qtype)
+        results = self.sp.search(q=query, limit=min(limit, 10), type=qtype)
         if not results:
             raise ValueError("No search results found.")
         return utils.parse_search_results(results, qtype, self.username)
@@ -246,13 +253,9 @@ class Client:
             case "artist":
                 artist_info = utils.parse_artist(self.sp.artist(item_id), detailed=True)
                 albums = self.sp.artist_albums(item_id)
-                top_tracks = self.sp.artist_top_tracks(item_id)["tracks"]
-                albums_and_tracks = {"albums": albums, "tracks": {"items": top_tracks}}
-                parsed_info = utils.parse_search_results(
-                    albums_and_tracks, qtype="album,track"
-                )
-                artist_info["top_tracks"] = parsed_info["tracks"]
-                artist_info["albums"] = parsed_info["albums"]
+                artist_info["albums"] = [
+                    utils.parse_album(album) for album in albums["items"]
+                ]
 
                 return artist_info
             case "playlist":
@@ -283,6 +286,7 @@ class Client:
             track_info = utils.parse_track(current["item"])
             if "is_playing" in current:
                 track_info["is_playing"] = current["is_playing"]
+            track_info["progress_ms"] = current.get("progress_ms")
 
             self.logger.info(
                 f"Current track: {track_info.get('name', 'Unknown')} by {track_info.get('artist', 'Unknown')}"
@@ -418,14 +422,17 @@ class Client:
         """
         try:
             # Get playlist info
-            playlist = self.sp.playlist(playlist_id, fields="name,description,owner,tracks.total")
+            playlist = self.sp.playlist(playlist_id, fields="name,description,owner,items.total,tracks.total")
             if not playlist:
                 raise ValueError("No playlist found.")
             
             all_tracks = []
-            limit = 100  # Max allowed by Spotify API
+            limit = 50
             offset = 0
-            total = playlist["tracks"]["total"]
+            contents = playlist.get("items") or playlist.get("tracks")
+            if not contents:
+                raise ValueError("Spotify only shares tracks for playlists you can edit.")
+            total = contents["total"]
             
             self.logger.info(f"Fetching all {total} tracks from playlist {playlist.get('name', playlist_id)}")
             
