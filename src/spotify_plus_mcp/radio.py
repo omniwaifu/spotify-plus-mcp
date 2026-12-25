@@ -53,6 +53,7 @@ class Player(Protocol):
     def play(self, track: Track) -> None: ...
     def pause(self) -> None: ...
     def resume(self) -> None: ...
+    def seek(self, ms: int) -> None: ...
     def playback(self) -> Optional[Playback]: ...
 
 
@@ -155,6 +156,10 @@ class SpotifyPlayer:
         with self._lock:
             self.sp.start_playback(device_id=self._device())
 
+    def seek(self, ms: int) -> None:
+        with self._lock:
+            self.sp.seek_track(ms)
+
     def playback(self) -> Optional[Playback]:
         with self._lock:
             state = self.sp.current_playback()
@@ -172,7 +177,7 @@ class SpotifyPlayer:
             return self.browser_device
         devices = [d for d in self.sp.devices()["devices"] if d["id"]]
         if not devices:
-            raise ConnectionError("Spotify isn't open anywhere.")
+            raise ConnectionError("Nothing to play on. Press Play in this tab, or open Spotify.")
         return next((d for d in devices if d["is_active"]), devices[0])["id"]
 
 
@@ -277,6 +282,19 @@ class Station:
                 await self._play(self.current)
         self._wake.set()
 
+    async def seek(self, ms: int) -> None:
+        async with self._lock:
+            if self.status not in ("playing", "paused"):
+                return
+            ms = max(0, min(ms, self.current.track.duration_ms))
+            await asyncio.to_thread(self.player.seek, ms)
+            if self.status == "playing":
+                self._mark_progress(ms)
+                self._started_at = time.monotonic()
+            else:
+                self._progress_ms = ms
+        self._wake.set()
+
     async def stop(self) -> None:
         async with self._lock:
             if self.status == "playing":
@@ -353,9 +371,13 @@ class Station:
             or state.title == self.current.track.title
         )
 
-        if ours and state.is_playing:
+        settling = time.monotonic() - self._started_at < START_GRACE_SECONDS
+        # Right after a seek, Spotify can still report the old position.
+        stale = settling and state and abs(state.progress_ms - self.progress_ms()) > 3000
+
+        if ours and state.is_playing and not stale:
             self._mark_progress(state.progress_ms)
-        elif time.monotonic() - self._started_at < START_GRACE_SECONDS:
+        elif settling:
             return 2
         elif ours and self.status == "paused":
             return POLL_SECONDS

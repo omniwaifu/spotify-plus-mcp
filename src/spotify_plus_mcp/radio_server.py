@@ -10,12 +10,14 @@ import os
 from importlib.resources import files
 from typing import NotRequired, TypedDict
 
+import requests
 import uvicorn
 from mcp.server.fastmcp import FastMCP
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
+from . import lyrics
 from .radio import Segment, SpotifyPlayer, Station
 from .spotify_api import CONFIG_FILE, Client
 
@@ -155,6 +157,21 @@ def build(station: Station, player: SpotifyPlayer, port: int, host: str | None =
     async def state(request: Request) -> Response:
         return JSONResponse(describe(station))
 
+    found_lyrics: dict[str, list[dict]] = {}
+
+    @mcp.custom_route("/lyrics", methods=["GET"])
+    async def current_lyrics(request: Request) -> Response:
+        """Timed lyrics for the current song. The page only asks when they are on."""
+        if not station.current:
+            return JSONResponse({"url": None, "lines": []})
+        track = station.current.track
+        if track.uri not in found_lyrics:
+            try:
+                found_lyrics[track.uri] = await asyncio.to_thread(lyrics.find, track)
+            except requests.RequestException:
+                return JSONResponse({"error": "Couldn't reach LRCLIB for lyrics."}, 502)
+        return JSONResponse({"url": track.url, "lines": found_lyrics[track.uri]})
+
     @mcp.custom_route("/token", methods=["GET"])
     async def token(request: Request) -> Response:
         return JSONResponse({"token": await asyncio.to_thread(player.token)})
@@ -173,6 +190,8 @@ def build(station: Station, player: SpotifyPlayer, port: int, host: str | None =
                     await station.pause()
                 case "resume":
                     await station.resume()
+                case "seek":
+                    await station.seek(int(body["ms"]))
                 case "stop":
                     await station.stop()
                 case "message":

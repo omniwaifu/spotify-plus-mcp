@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import requests
 
-from spotify_plus_mcp import radio
+from spotify_plus_mcp import lyrics, radio
 from spotify_plus_mcp.radio import Playback, Station, Track, pick_match, simplify
 from spotify_plus_mcp.radio_server import build
 
@@ -48,6 +49,9 @@ class FakePlayer:
 
     def resume(self):
         self.state.is_playing = True
+
+    def seek(self, ms):
+        self.state.progress_ms = ms
 
     def playback(self):
         return self.state
@@ -307,3 +311,76 @@ async def test_phone_host_opens_the_page_but_not_the_dj_tools(clock):
             assert (await client.get("/manifest.webmanifest")).json()["name"] == "Radio"
             assert (await client.get("/icon.png")).content.startswith(b"\x89PNG")
             assert (await client.post("/mcp", json={})).status_code == 421
+
+
+def test_lyrics_parse_repeated_and_blank_lines():
+    assert lyrics.parse("[ar:X]\n[00:10.50][01:02.00] la\n[00:12.00]\nuntimed") == [
+        {"ms": 10_500, "text": "la"},
+        {"ms": 12_000, "text": ""},
+        {"ms": 62_000, "text": "la"},
+    ]
+
+
+def test_lyrics_pick_the_same_song_and_cut():
+    track = FakePlayer().find(["A"], ["One"])
+
+    def record(name, duration, text):
+        return {"trackName": name, "duration": duration, "syncedLyrics": text}
+
+    records = [
+        record("One", 200.0, None),
+        record("One", 230.0, "[00:01.00]live"),
+        record("Another One", 200.0, "[00:01.00]other"),
+        record("One", 202.0, "[00:01.00]near"),
+        record("One - Remaster", 201.0, "[00:01.00]nearest"),
+    ]
+    assert lyrics.pick(records, track) == [{"ms": 1000, "text": "nearest"}]
+    assert lyrics.pick(records[:3], track) == []
+
+
+async def test_lyrics_are_looked_up_only_when_the_page_asks(clock, monkeypatch):
+    asked = []
+
+    def find(track):
+        asked.append(track.title)
+        if len(asked) == 1:
+            raise requests.ConnectionError
+        return [{"ms": 0, "text": "la"}]
+
+    monkeypatch.setattr(lyrics, "find", find)
+    station = await on_air(FakePlayer(), "One")
+    app = build(station, station.player, 8899)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8899"
+    ) as client:
+        await client.get("/state")
+        assert asked == []
+        assert (await client.get("/lyrics")).status_code == 502
+        for _ in range(2):
+            assert (await client.get("/lyrics")).json()["lines"][0]["text"] == "la"
+        assert asked == ["One", "One"]
+
+
+async def test_seek_ignores_the_old_position_until_spotify_catches_up(clock):
+    player = FakePlayer()
+    station = await on_air(player, "One", "Two")
+    clock.now += 60
+    await station.seek(150_000)
+    assert player.state.progress_ms == 150_000
+    player.state.progress_ms = 60_000
+    clock.now += 1
+    assert await station.advance() == 2
+    assert station.progress_ms() == 151_000
+    player.state.progress_ms = 151_500
+    await station.advance()
+    assert station.progress_ms() == 151_500
+
+
+async def test_seek_stays_paused_and_inside_the_song(clock):
+    player = FakePlayer()
+    station = await on_air(player, "One", "Two")
+    await station.pause()
+    await station.seek(999_999)
+    assert station.status == "paused"
+    assert station.progress_ms() == 200_000
+    assert player.plays == ["One"]

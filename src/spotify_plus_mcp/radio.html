@@ -13,7 +13,7 @@
     --bg: light-dark(#fff, #141414);
     --text: light-dark(#161616, #f2f2f2);
     --muted: light-dark(#5f5f5f, #a6a6a6);
-    --line: light-dark(#dcdcdc, #333);
+    --line: color-mix(in srgb, var(--text) 16%, transparent);
     --needle: light-dark(#d5381b, #ff5a3c);
     --problem: light-dark(#a32012, #ff9b8c);
   }
@@ -23,23 +23,37 @@
     margin: 0 auto;
     max-width: 960px;
     padding: calc(32px + env(safe-area-inset-top)) 24px calc(64px + env(safe-area-inset-bottom));
-    background: color-mix(in oklab, var(--bg), var(--tint, var(--bg)) 14%);
+    /* The cover's average color, kept light or dark enough to read on. */
+    background: light-dark(
+      oklch(from var(--cover, #fff) max(l, .9) min(c, .06) h),
+      oklch(from var(--cover, #141414) min(l, .3) min(c, .09) h));
     min-height: 100dvh;
     transition: background-color 1.5s;
     color: var(--text);
-    font: 16px/1.5 system-ui, sans-serif;
+    font: 16px/1.5 system-ui, "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
   }
   a { color: inherit; text-underline-offset: 3px; }
   h1, h2, p, ol { margin: 0; }
-  header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 32px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 32px; }
   header h1 { font-size: 20px; }
   .muted { color: var(--muted); }
-  #problem { color: var(--problem); margin-bottom: 24px; }
-  #song { display: grid; grid-template-columns: 320px 1fr; gap: 32px; }
-  #art { width: 100%; aspect-ratio: 1; border-radius: 4px; background: var(--line); display: block; }
-  #lists h2 { font-size: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  #problem { color: var(--problem); }
+  #problem, #notice { margin-bottom: 24px; }
+  #song { display: grid; grid-template: "art name" auto "art rest" 1fr / 320px 1fr; column-gap: 32px; }
+  #name { grid-area: name; min-width: 0; overflow-wrap: anywhere; }
+  #rest { grid-area: rest; min-width: 0; }
+  #art { grid-area: art; width: 100%; aspect-ratio: 1; border-radius: 4px; background: var(--line); display: block; }
   #title { font-size: 32px; line-height: 1.15; text-wrap: balance; }
   #note { font-size: 24px; line-height: 1.4; margin: 24px 0; max-width: 30em; white-space: pre-line; }
+  #lyrics { margin: 24px 0; }
+  #lines { position: relative; height: 185px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  #lines button {
+    display: block; width: 100%; min-height: 0; padding: 5px 0; border: 0; border-radius: 0;
+    font-size: 18px; text-align: start; color: var(--muted); overflow-wrap: anywhere;
+  }
+  #lines button:hover { background: none; color: var(--text); }
+  #lines .now { color: var(--text); font-weight: 700; }
+  #lines :focus-visible { outline-offset: -2px; }
   /* A tuning dial: a mark every 10 seconds, a taller one every minute. */
   #dial {
     height: 32px; position: relative; border-bottom: 1px solid var(--muted);
@@ -53,60 +67,79 @@
   .shift { animation: shift .7s ease-out; }
   @media (prefers-reduced-motion: reduce) { .shift { animation: none; } body { transition: none; } }
   #times { display: flex; justify-content: space-between; font-size: 14px; font-variant-numeric: tabular-nums; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  #controls { margin-top: 16px; }
   button, input {
     font: inherit; color: inherit; background: transparent;
-    border: 1px solid light-dark(#8a8a8a, #707070); border-radius: 6px; padding: 8px 14px;
+    border: 1px solid light-dark(#767676, #7c7c7c); border-radius: 6px; padding: 8px 14px; min-height: 44px;
   }
+  ::placeholder { color: var(--muted); opacity: 1; }
   button { cursor: pointer; }
   button:hover { background: var(--line); }
-  button.main { background: var(--text); color: var(--bg); border-color: var(--text); }
-  button:disabled { opacity: .5; cursor: default; }
+  button.main, button.main:hover { background: var(--text); color: var(--bg); border-color: var(--text); }
+  button[aria-busy="true"], button:disabled { opacity: .5; cursor: default; }
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-  #link { align-self: center; margin-left: 8px; }
+  #link { align-self: center; padding: 10px 4px; }
   #talk { margin-top: 48px; }
-  #talk h2 { font-size: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  #talk h2, #lists h2 { font-size: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   #chat { max-height: 320px; overflow-y: auto; }
   #chat p { padding: 8px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
   #talk .row { margin-top: 16px; }
-  #request input { flex: 1; min-width: 200px; }
+  #request input { flex: 1; min-width: 0; }
+  #delivery:not(:empty) { margin-top: 8px; }
   #lists { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 48px; }
   ol { list-style: none; padding: 0; }
   li { padding: 8px 0; }
   li .muted { display: block; font-size: 14px; }
   li p { margin-top: 4px; white-space: pre-line; }
   @media (max-width: 700px) {
-    #song, #lists { grid-template-columns: 1fr; }
-    #art { max-width: 320px; }
+    body { padding-inline: 20px; }
+    header { margin-bottom: 20px; }
+    #song { grid-template: "art name" auto "rest rest" auto / 96px 1fr; column-gap: 16px; }
+    #title { font-size: 24px; }
+    #note { font-size: 20px; margin: 16px 0; }
+    #lyrics { margin: 16px 0; }
+    #lists { grid-template-columns: 1fr; }
+    #request input { flex-basis: 100%; }
   }
 </style>
 
 <header>
-  <h1 id="show">Radio</h1>
-  <span id="dj" class="muted"></span>
+  <div>
+    <h1 id="show">Radio</h1>
+    <p id="dj" class="muted"></p>
+  </div>
+  <div class="row">
+    <button id="connect">Play in this tab</button>
+    <button id="stop" hidden>End show</button>
+  </div>
 </header>
 <p id="problem" role="alert" hidden></p>
-<p id="empty"></p>
+<p id="notice" role="status"></p>
 
 <main id="song" hidden>
   <img id="art" alt="" crossorigin="anonymous">
-  <div>
+  <div id="name">
     <h2 id="title"></h2>
     <p id="artists"></p>
     <p id="album" class="muted"></p>
+  </div>
+  <div id="rest">
     <p id="note" aria-live="polite"></p>
+    <div id="lyrics" hidden>
+      <div id="lines" role="group" aria-label="Lyrics"></div>
+      <p id="finding" class="muted" role="status"></p>
+    </div>
     <div id="dial" role="progressbar" aria-label="Song progress" aria-valuemin="0"><div id="needle"></div></div>
     <div id="times" class="muted"><span id="elapsed"></span><span id="length"></span></div>
-    <div class="row">
+    <div id="controls" class="row">
       <button id="toggle" class="main"></button>
       <button id="skip">Skip</button>
-      <button id="stop">End show</button>
+      <button id="sing" title="Sends each song's title and artist to LRCLIB"></button>
       <a id="link" target="_blank" rel="noopener">Open in Spotify</a>
     </div>
   </div>
 </main>
-
-<div class="row"><button id="connect">Play in this tab</button></div>
 
 <section id="talk" hidden>
   <h2>You and the DJ</h2>
@@ -145,10 +178,14 @@ function show(next) {
   $("problem").hidden = !message;
   if ($("problem").textContent !== message) $("problem").textContent = message ?? "";
 
-  $("empty").hidden = !!song;
-  $("empty").textContent = !state.show
-    ? "Ask Claude, Codex or Gemini to start a radio show."
-    : state.upcoming.length ? "Starting the next song…" : "Waiting for the DJ to pick a song.";
+  const notice = !state.show ? "Ask Claude, Codex or Gemini to start a radio show."
+    : state.status === "away" ? "The show is on hold while Spotify plays something else."
+    : song ? ""
+    : state.upcoming.length ? "Starting the next song…"
+    : "Waiting for the DJ to pick a song. If nothing plays soon, ask your AI app to check the radio.";
+  $("notice").hidden = !notice;
+  if ($("notice").textContent !== notice) $("notice").textContent = notice;
+  $("stop").hidden = !state.show;
 
   $("song").hidden = !song;
   if (song) {
@@ -159,9 +196,13 @@ function show(next) {
     }
     for (const key of ["title", "artists", "album", "note"])
       if ($(key).textContent !== song[key]) $(key).textContent = song[key];
-    if (song.art && $("art").src !== song.art) $("art").src = song.art;
-    $("art").alt = `Cover of ${song.album}`;
+    const art = song.art ?? "/icon.png";
+    if ($("art").getAttribute("src") !== art) $("art").src = art;
+    $("art").alt = song.art ? `Cover of ${song.album}` : "";
     $("link").href = song.url;
+    $("lyrics").hidden = !singing;
+    $("sing").textContent = singing ? "Hide lyrics" : "Show lyrics";
+    if (singing) loadLyrics(song.url);
     $("dial").style.setProperty("--minute", `${60000 / song.duration_ms * 100}%`);
     $("dial").setAttribute("aria-valuemax", Math.round(song.duration_ms / 1000));
     $("length").textContent = clock(song.duration_ms);
@@ -199,6 +240,76 @@ function chat(messages) {
   $("chat").scrollTop = $("chat").scrollHeight;
 }
 
+// Lyrics stay off until asked for, because looking them up tells LRCLIB what is playing.
+let singing = localStorage.getItem("lyrics") === "on", words = { url: null, lines: [] }, wanted = null, line = null, browsedAt = -Infinity;
+
+async function loadLyrics(url) {
+  if (wanted === url) return;
+  wanted = url;
+  words = { url, lines: [] };
+  line = null;
+  $("lines").hidden = true;
+  $("finding").textContent = "Looking for lyrics…";
+  let next, note;
+  try {
+    const response = await fetch("/lyrics");
+    next = await response.json();
+    note = response.ok ? "" : next.error;
+  } catch { note = "Couldn't load the lyrics."; }
+  if (wanted !== url) return;
+  if (!note && next.url !== url) { wanted = null; return; } // The song changed meanwhile.
+  words = { url, lines: next?.lines ?? [] };
+  $("lines").replaceChildren(...words.lines.map(({ ms, text }) => {
+    const row = document.createElement("button");
+    row.tabIndex = -1;
+    row.textContent = text || "♪";
+    row.onclick = () => { browsedAt = -Infinity; send("seek", { ms }); };
+    return row;
+  }));
+  $("lines").hidden = !words.lines.length;
+  $("lines").scrollTop = 0;
+  if (words.lines.length) $("lines").firstChild.tabIndex = 0;
+  browsedAt = -Infinity;
+  $("finding").textContent = note || (words.lines.length ? "" : "No timed lyrics for this song.");
+  tick();
+}
+
+function sing(now) {
+  // A line appears slightly early, so there is time to read it.
+  const at = words.lines.findLastIndex(({ ms }) => ms <= now + 250);
+  if (!words.lines.length) return;
+  const rows = $("lines").children;
+  if (at !== line) {
+    for (const row of $("lines").querySelectorAll(".now, [tabindex='0']")) {
+      row.classList.remove("now");
+      row.removeAttribute("aria-current");
+      row.tabIndex = -1;
+    }
+    rows[at]?.classList.add("now");
+    rows[at]?.setAttribute("aria-current", "true");
+    rows[Math.max(at, 0)].tabIndex = 0;
+    line = at;
+    follow = true;
+  }
+  // Leave the lines alone while someone is reading through them.
+  if (!follow || performance.now() - browsedAt < 4000) return;
+  follow = false;
+  const row = rows[Math.max(at, 0)];
+  $("lines").scrollTo({
+    top: row.offsetTop - ($("lines").clientHeight - row.offsetHeight) / 2,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+  });
+}
+let follow = false;
+for (const type of ["wheel", "touchmove", "keydown"])
+  $("lines").addEventListener(type, () => { browsedAt = performance.now(); follow = true; }, { passive: true });
+$("lines").addEventListener("keydown", event => {
+  const step = { ArrowDown: "nextElementSibling", ArrowUp: "previousElementSibling" }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  document.activeElement[step]?.focus();
+});
+
 const listed = {};
 function list(id, songs, withNotes = false) {
   // Rebuilding an unchanged list would drop keyboard focus.
@@ -224,53 +335,86 @@ function list(id, songs, withNotes = false) {
   }));
 }
 
+function position() {
+  const elapsed = state.status === "playing" ? performance.now() - receivedAt : 0;
+  return Math.min(state.current.progress_ms + elapsed, state.current.duration_ms);
+}
+
 function tick() {
   const song = state?.current;
   if (!song) return;
-  const elapsed = state.status === "playing" ? performance.now() - receivedAt : 0;
-  const now = Math.min(song.progress_ms + elapsed, song.duration_ms);
+  const now = position();
   $("dial").style.setProperty("--at", `${now / song.duration_ms * 100}%`);
   $("dial").setAttribute("aria-valuenow", Math.floor(now / 1000));
   $("dial").setAttribute("aria-valuetext", clock(now));
   $("elapsed").textContent = clock(now);
+  if (singing) sing(now);
 }
+
+const OFFLINE = "Can't reach the radio. Check that it's running on your computer.";
 
 async function refresh() {
   try {
     const response = await fetch("/state");
-    if (problem === "The radio isn't running.") problem = "";
-    show(await response.json());
+    const next = await response.json();
+    // A problem is over once the radio answers again or the show moves on.
+    if (problem === OFFLINE || next.status !== state?.status || next.current?.url !== state?.current?.url) problem = "";
+    show(next);
   } catch {
-    problem = "The radio isn't running.";
+    problem = OFFLINE;
     if (state) show({ ...state, status: "paused" });
     else { $("problem").hidden = false; $("problem").textContent = problem; }
   }
 }
 
 async function send(action, extra = {}) {
-  const response = await fetch("/control", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, ...extra }),
-  });
-  const body = await response.json();
+  let response, body;
+  try {
+    response = await fetch("/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, ...extra }),
+    });
+    body = await response.json();
+  } catch {
+    await refresh();
+    return false;
+  }
   problem = response.ok ? "" : body.error;
   if (response.ok) show(body); else refresh();
   return response.ok;
 }
 
-$("toggle").onclick = () => send(state.status === "playing" ? "pause" : "resume");
-$("skip").onclick = () => send("skip");
+// Spotify can take a moment, and a second press would skip two songs.
+async function press(button, action) {
+  if (button.ariaBusy === "true") return;
+  button.ariaBusy = "true";
+  await send(action);
+  button.ariaBusy = null;
+}
+$("toggle").onclick = () => press($("toggle"), state.status === "playing" ? "pause" : "resume");
+$("skip").onclick = () => press($("skip"), "skip");
 $("headpat").onclick = () => send("message", { text: "headpat" });
 $("art").onload = () => {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
+  const size = canvas.width = canvas.height = 32;
   const context = canvas.getContext("2d");
-  context.drawImage($("art"), 0, 0, 1, 1);
-  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-  document.body.style.setProperty("--tint", `rgb(${r} ${g} ${b})`);
+  context.drawImage($("art"), 0, 0, size, size);
+  const { data } = context.getImageData(0, 0, size, size);
+  const average = channel => {
+    let sum = 0;
+    for (let i = channel; i < data.length; i += 4) sum += data[i];
+    return Math.round(sum / (size * size));
+  };
+  document.body.style.setProperty("--cover", `rgb(${average(0)} ${average(1)} ${average(2)})`);
 };
-$("stop").onclick = () => send("stop");
+$("sing").onclick = () => {
+  singing = !singing;
+  localStorage.setItem("lyrics", singing ? "on" : "off");
+  wanted = null;
+  show({ ...state, current: { ...state.current, progress_ms: position() } });
+};
+$("stop").onclick = () => press($("stop"), "stop");
 $("request").onsubmit = async event => {
   event.preventDefault();
   const text = $("message").value.trim();
@@ -295,11 +439,11 @@ $("connect").onclick = () => {
       getOAuthToken: async use => use((await (await fetch("/token")).json()).token),
     });
     player.addListener("ready", ({ device_id }) => {
-      $("connect").parentElement.hidden = true;
+      $("connect").hidden = true;
       send("device", { id: device_id });
     });
     player.addListener("not_ready", () => {
-      $("connect").parentElement.hidden = false;
+      $("connect").hidden = false;
       send("device", { id: null }).then(() => fail("This tab lost its connection to Spotify."));
     });
     player.addListener("initialization_error", () => fail("This browser can't play Spotify. Open the Spotify app instead."));
@@ -320,7 +464,7 @@ addEventListener("pagehide", () => {
   if (player) navigator.sendBeacon("/control", new Blob(['{"action":"device","id":null}'], { type: "application/json" }));
 });
 setInterval(refresh, 2000);
-setInterval(tick, 500);
+setInterval(tick, 200);
 refresh();
 </script>
 </html>

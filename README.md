@@ -80,6 +80,10 @@ just open
 On the page, press **Play in this tab**, or keep a Spotify app open.
 Set `RADIO_PORT` to use another port.
 
+**Show lyrics** shows timed lyrics from [LRCLIB](https://lrclib.net). They are off until you
+press it; press a line to jump to it. While on, LRCLIB is sent the title and artist of each song played. The AI never
+sees the lyrics.
+
 To use the page on your phone, run `just phone` instead of `just radio`, open the address
 it prints, and add it to your home screen. This needs Tailscale. Anyone on your tailnet
 can then control the radio and get its Spotify access token.
