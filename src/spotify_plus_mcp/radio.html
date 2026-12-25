@@ -32,7 +32,7 @@
   #art { width: 100%; aspect-ratio: 1; border-radius: 4px; background: var(--line); display: block; }
   #lists h2 { font-size: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   #title { font-size: 32px; line-height: 1.15; text-wrap: balance; }
-  #note { font-size: 20px; margin-top: 24px; max-width: 34em; white-space: pre-line; }
+  #note { font-size: 24px; line-height: 1.4; margin: 24px 0; max-width: 30em; white-space: pre-line; }
   progress { appearance: none; width: 100%; height: 4px; border: 0; display: block; margin-top: 16px; background: var(--line); }
   progress::-webkit-progress-bar { background: var(--line); }
   progress::-webkit-progress-value { background: var(--text); }
@@ -49,11 +49,17 @@
   button:disabled { opacity: .5; cursor: default; }
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   #link { align-self: center; margin-left: 8px; }
+  #talk { margin-top: 48px; }
+  #talk h2 { font-size: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  #chat { max-height: 320px; overflow-y: auto; }
+  #chat p { padding: 8px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
+  #talk .row { margin-top: 16px; }
   #request input { flex: 1; min-width: 200px; }
   #lists { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 48px; }
   ol { list-style: none; padding: 0; }
   li { padding: 8px 0; }
   li .muted { display: block; font-size: 14px; }
+  li p { margin-top: 4px; white-space: pre-line; }
   @media (max-width: 700px) {
     #song, #lists { grid-template-columns: 1fr; }
     #art { max-width: 320px; }
@@ -73,9 +79,9 @@
     <h2 id="title"></h2>
     <p id="artists"></p>
     <p id="album" class="muted"></p>
+    <p id="note" aria-live="polite"></p>
     <progress id="bar" aria-label="Song progress"></progress>
     <div id="times" class="muted"><span id="elapsed"></span><span id="length"></span></div>
-    <p id="note" aria-live="polite"></p>
     <div class="row">
       <button id="toggle" class="main"></button>
       <button id="skip">Skip</button>
@@ -85,13 +91,17 @@
   </div>
 </main>
 
-<form id="request" class="row" hidden>
-  <input id="message" autocomplete="off" aria-label="Message to the DJ" placeholder="Something slower, more like this…">
-  <button>Tell the DJ</button>
-</form>
-<p id="delivery" class="muted" role="status"></p>
-
 <div class="row"><button id="connect">Play in this tab</button></div>
+
+<section id="talk" hidden>
+  <h2>You and the DJ</h2>
+  <div id="chat" role="log" tabindex="0" aria-label="Messages"></div>
+  <form id="request" class="row">
+    <input id="message" autocomplete="off" aria-label="Message to the DJ" placeholder="Something slower, more like this…">
+    <button>Tell the DJ</button>
+  </form>
+  <p id="delivery" class="muted" role="status"></p>
+</section>
 
 <div id="lists">
   <section id="upcoming" hidden><h2>Up next</h2><ol></ol></section>
@@ -136,17 +146,37 @@ function show(next) {
     $("toggle").textContent = { playing: "Pause", away: "Return to the show" }[state.status] ?? "Play";
   }
 
-  $("request").hidden = !state.show;
+  $("talk").hidden = !state.show;
+  chat(state.chat);
   $("delivery").textContent = !state.show || !state.unread_messages ? ""
     : state.dj_waiting ? "Sent to the DJ."
     : "The DJ hasn't seen this yet. If nothing changes, ask your AI app to check the radio.";
   list("upcoming", state.upcoming);
-  list("played", state.played);
+  list("played", state.played, true);
   tick();
 }
 
+let said = [];
+function chat(messages) {
+  // Only new lines are added, so screen readers don't repeat the old ones.
+  const same = said.every((line, i) => line.by === messages[i]?.by && line.text === messages[i].text);
+  if (!same) { said = []; $("chat").replaceChildren(); }
+  const fresh = messages.slice(said.length);
+  $("chat").hidden = !messages.length;
+  if (!fresh.length) return;
+  $("chat").append(...fresh.map(({ by, text }) => {
+    const line = document.createElement("p"), name = document.createElement("span");
+    name.className = "muted";
+    name.textContent = by === "dj" ? `${state.dj}: ` : "You: ";
+    line.append(name, text);
+    return line;
+  }));
+  said = messages;
+  $("chat").scrollTop = $("chat").scrollHeight;
+}
+
 const listed = {};
-function list(id, songs) {
+function list(id, songs, withNotes = false) {
   // Rebuilding an unchanged list would drop keyboard focus.
   const key = JSON.stringify(songs);
   if (listed[id] === key) return;
@@ -161,6 +191,11 @@ function list(id, songs) {
     by.className = "muted";
     by.textContent = song.artists;
     item.append(link, by);
+    if (withNotes) {
+      const note = document.createElement("p");
+      note.textContent = song.note;
+      item.append(note);
+    }
     return item;
   }));
 }

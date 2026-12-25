@@ -49,7 +49,7 @@ class Segment:
 
 
 class Player(Protocol):
-    def find(self, artist: str, title: str) -> Optional[Track]: ...
+    def find(self, artists: list[str], titles: list[str]) -> Optional[Track]: ...
     def play(self, track: Track) -> None: ...
     def pause(self) -> None: ...
     def resume(self) -> None: ...
@@ -65,24 +65,33 @@ def simplify(text: str) -> str:
     )
 
 
-def pick_match(items: list[dict], artist: str, title: str) -> Optional[dict]:
-    """Return the result that is really the requested song, or None."""
-    wanted_artist = simplify(artist)
+def pick_match(
+    items: list[dict], artists: list[str], titles: list[str]
+) -> Optional[dict]:
+    """Return the result that is really the requested song, or None.
+
+    artists and titles are spellings of one artist and one title. Spotify may write
+    the two in different scripts, so any artist spelling can go with any title spelling.
+    """
+    wanted_artists = [simplify(artist) for artist in artists]
+    wanted_titles = {simplify(title) for title in titles}
+    exact_titles = {title.casefold() for title in titles}
     matches = [
         item
         for item in items
         if item
         and item.get("is_playable", True)
-        and simplify(item["name"]) == simplify(title)
+        and simplify(item["name"]) in wanted_titles
         and any(
-            wanted_artist in simplify(a["name"]) or simplify(a["name"]) in wanted_artist
+            wanted in simplify(a["name"]) or simplify(a["name"]) in wanted
             for a in item["artists"]
+            for wanted in wanted_artists
         )
     ]
     # Prefer the exact title, so a request for the original skips remixes.
     return min(
         matches,
-        key=lambda item: item["name"].casefold() != title.casefold(),
+        key=lambda item: item["name"].casefold() not in exact_titles,
         default=None,
     )
 
@@ -103,15 +112,20 @@ class SpotifyPlayer:
         with self._lock:
             return self.auth.get_access_token()
 
-    def find(self, artist: str, title: str) -> Optional[Track]:
-        clean_title, clean_artist = title.replace('"', ""), artist.replace('"', "")
+    def find(self, artists: list[str], titles: list[str]) -> Optional[Track]:
+        spellings = [
+            (title.replace('"', ""), artist.replace('"', ""))
+            for title in titles
+            for artist in artists
+        ]
         for query in (
-            f'track:"{clean_title}" artist:"{clean_artist}"',
-            f"{clean_title} {clean_artist}",
+            query
+            for title, artist in spellings
+            for query in (f'track:"{title}" artist:"{artist}"', f"{title} {artist}")
         ):
             with self._lock:
                 results = self.sp.search(query, limit=10, type="track")
-            if item := pick_match(results["tracks"]["items"], artist, title):
+            if item := pick_match(results["tracks"]["items"], artists, titles):
                 images = item["album"].get("images")
                 return Track(
                     uri=item["uri"],
@@ -182,6 +196,7 @@ class Station:
         self.upcoming: deque[Segment] = deque()
         self.played: deque[Segment] = deque(maxlen=20)
         self.messages: list[str] = []
+        self.chat: list[dict] = []
         self.dj_waiting = 0
         self._progress_ms = 0
         self._progress_at = 0.0
@@ -207,13 +222,16 @@ class Station:
             self.upcoming.clear()
             self.played.clear()
             self.messages.clear()
+            self.chat.clear()
 
     async def queue(self, songs: list[dict], replace: bool = False) -> list[dict]:
         """Look up and queue songs. Returns the ones that were not found."""
         segments, missing = [], []
         for song in songs:
             track = await asyncio.to_thread(
-                self.player.find, song["artist"], song["title"]
+                self.player.find,
+                [a for a in (song["artist"], song.get("alt_artist")) if a],
+                [t for t in (song["title"], song.get("alt_title")) if t],
             )
             if track:
                 segments.append(
@@ -271,7 +289,13 @@ class Station:
 
     def tell_dj(self, message: str) -> None:
         self.messages.append(message)
+        self.chat.append({"by": "listener", "text": message})
         self._dj_wake.set()
+
+    def say(self, message: str) -> None:
+        if not self.show:
+            raise ValueError("Start a show first.")
+        self.chat.append({"by": "dj", "text": message})
 
     async def wait_for_dj_work(self, timeout: float) -> list[str]:
         """Return once the DJ is needed, with anything the listener has said."""

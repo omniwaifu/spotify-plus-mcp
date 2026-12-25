@@ -15,11 +15,14 @@ class FakePlayer:
     def __init__(self):
         self.state = None
         self.plays = []
+        self.finds = []
         self.pauses = 0
         self.fail = None
         self.browser_device = None
 
-    def find(self, artist, title):
+    def find(self, artists, titles):
+        self.finds.append((artists, titles))
+        artist, title = artists[0], titles[0]
         if title == "Missing":
             return None
         return Track(
@@ -193,15 +196,48 @@ def result(name, artist, **extra):
 
 def test_matching():
     remaster = result("Heroes - 2017 Remaster", "David Bowie")
-    assert pick_match([remaster], "David Bowie", '"Heroes"') is remaster
+    assert pick_match([remaster], ["David Bowie"], ['"Heroes"']) is remaster
     band = result("Purple Rain", "Prince and the Revolution")
-    assert pick_match([band], "Prince", "Purple Rain") is band
+    assert pick_match([band], ["Prince"], ["Purple Rain"]) is band
     remix, original = result("Song (Remix)", "X"), result("Song", "X")
-    assert pick_match([remix, original], "X", "Song") is original
-    assert pick_match([result("Song", "Karaoke Kings")], "X Y", "Song") is None
-    assert pick_match([result("Song", "X", is_playable=False)], "X", "Song") is None
+    assert pick_match([remix, original], ["X"], ["Song"]) is original
+    assert pick_match([result("Song", "Karaoke Kings")], ["X Y"], ["Song"]) is None
+    assert pick_match([result("Song", "X", is_playable=False)], ["X"], ["Song"]) is None
     assert simplify("Björk") == simplify("bjork")
     assert simplify("(Untitled)") == "untitled"
+
+
+def test_matching_accepts_mixed_scripts():
+    song = result("キラーボール", "Gesu No Kiwami Otome")
+    artists = ["ゲスの極み乙女", "Gesu no Kiwami Otome"]
+    titles = ["Killer Ball", "キラーボール"]
+    assert pick_match([song], artists, titles) is song
+    assert pick_match([song], artists[:1], titles) is None
+    assert pick_match([song], artists, titles[:1]) is None
+
+
+async def test_blank_alternate_spellings_are_ignored(clock):
+    player = FakePlayer()
+    station = await on_air(player, "One")
+    song = {"artist": "A", "title": "T", "note": "", "alt_artist": "", "alt_title": "U"}
+    await station.queue([song])
+    assert player.finds[-1] == (["A"], ["T", "U"])
+
+
+async def test_chat_keeps_both_sides_until_the_next_show(clock):
+    station = Station(FakePlayer())
+    with pytest.raises(ValueError):
+        station.say("hello?")
+    await station.start_show("Night", "Vera")
+    station.tell_dj("headpat")
+    station.say("I'm fine.")
+    await station.wait_for_dj_work(1)
+    assert station.chat == [
+        {"by": "listener", "text": "headpat"},
+        {"by": "dj", "text": "I'm fine."},
+    ]
+    await station.start_show("Morning", "Vera")
+    assert station.chat == []
 
 
 async def test_no_spotify_data_reaches_the_ai(clock):
@@ -233,11 +269,15 @@ async def test_no_spotify_data_reaches_the_ai(clock):
             await call(client, "queue_songs", songs=songs("One", "Two", "Missing"))
             await station.advance()
             await call(client, "wait_for_listener", timeout_seconds=1)
+            await call(client, "say", message="Hello.")
             await call(client, "skip_song")
             page_state = (await client.get("/state")).json()
             await call(client, "stop_show")
 
     assert page_state["current"]["artists"] == "SPOTIFY A"
+    assert page_state["chat"] == [{"by": "dj", "text": "Hello."}]
+    waited = json.loads(mcp_tools["wait_for_listener"])["result"]["content"][0]["text"]
+    assert json.loads(waited)["current_song"] == {"artist": "A", "title": "One"}
     everything = json.dumps(mcp_tools)
     assert "Missing" in everything
     assert "SPOTIFY" not in everything and "spotify:" not in everything

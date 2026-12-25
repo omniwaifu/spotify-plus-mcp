@@ -8,7 +8,7 @@ import asyncio
 import json
 import os
 from importlib.resources import files
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
@@ -23,10 +23,12 @@ INSTRUCTIONS = """You are the DJ of a personal radio station with one listener.
 
 1. Call start_show, then queue_songs with 4 to 6 songs.
 2. Call wait_for_listener. It returns when the queue is low or the listener says
-   something. Queue more songs or change direction, then call it again. Keep going
-   until the show is off or the listener asks you to end it.
+   something. Answer the listener with say, queue more songs or change direction, then
+   call it again. Keep going until the show is off or the listener asks you to end it.
 
-Pick songs from your own knowledge, by exact artist and title. Write each note to be
+Pick songs from your own knowledge, by exact artist and title. When either is
+also written in another script, such as Japanese and romanized, give the other spelling
+in alt_artist or alt_title: Spotify may use either. Write each note to be
 read while its song plays: one to three sentences, in the DJ voice the listener asked
 for. Only state facts you are sure of; an opinion beats a doubtful anecdote."""
 
@@ -35,6 +37,8 @@ class Song(TypedDict):
     artist: str
     title: str
     note: str
+    alt_artist: NotRequired[str]
+    alt_title: NotRequired[str]
 
 
 class QuietLogger:
@@ -74,9 +78,21 @@ def build(station: Station, player: SpotifyPlayer, port: int):
 
         Set replace to drop the songs already waiting, such as when the listener wants
         a different mood. The song playing now is not interrupted.
+
+        alt_artist and alt_title are other spellings, such as the original script when
+        the main one is romanized. Any combination can match.
         """
         missing = await station.queue(songs, replace)
         return {"queued": len(songs) - len(missing), "not_found": missing}
+
+    @mcp.tool()
+    async def say(message: str) -> str:
+        """Show the listener a short message right away, in the DJ's voice.
+
+        Use this to answer the listener. Song notes belong in queue_songs.
+        """
+        station.say(message)
+        return "Said."
 
     @mcp.tool()
     async def wait_for_listener(timeout_seconds: int = 50) -> dict:
@@ -86,8 +102,12 @@ def build(station: Station, player: SpotifyPlayer, port: int):
         again.
         """
         messages = await station.wait_for_dj_work(max(1, min(timeout_seconds, 50)))
+        current = station.current
         return {
             "show_on": station.show is not None,
+            # The DJ's own spelling, not Spotify's.
+            "current_song": current
+            and {"artist": current.artist, "title": current.title},
             "listener_messages": messages,
             "songs_waiting": len(station.upcoming),
         }
@@ -174,6 +194,7 @@ def describe(station: Station) -> dict:
         },
         "upcoming": [song(s) for s in station.upcoming],
         "played": [song(s) for s in station.played],
+        "chat": station.chat,
         "unread_messages": len(station.messages),
         "dj_waiting": station.dj_waiting > 0,
     }
