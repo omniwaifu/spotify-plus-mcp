@@ -33,6 +33,17 @@ read while its song plays: one to three sentences, in the DJ voice the listener 
 for. Only state facts you are sure of; an opinion beats a doubtful anecdote."""
 
 
+MANIFEST = {
+    "name": "Radio",
+    "short_name": "Radio",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#141414",
+    "theme_color": "#141414",
+    "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png"}],
+}
+
+
 class Song(TypedDict):
     artist: str
     title: str
@@ -53,7 +64,8 @@ class QuietLogger:
     error = warning
 
 
-def build(station: Station, player: SpotifyPlayer, port: int):
+def build(station: Station, player: SpotifyPlayer, port: int, host: str | None = None):
+    """host is an extra name the page may be opened under, such as a Tailscale one."""
     mcp = FastMCP(
         "radio",
         instructions=INSTRUCTIONS,
@@ -130,6 +142,15 @@ def build(station: Station, player: SpotifyPlayer, port: int):
             files("spotify_plus_mcp").joinpath("radio.html").read_text("utf-8")
         )
 
+    @mcp.custom_route("/manifest.webmanifest", methods=["GET"])
+    async def manifest(request: Request) -> Response:
+        return JSONResponse(MANIFEST, media_type="application/manifest+json")
+
+    @mcp.custom_route("/icon.png", methods=["GET"])
+    async def icon(request: Request) -> Response:
+        image = files("spotify_plus_mcp").joinpath("radio.png").read_bytes()
+        return Response(image, media_type="image/png")
+
     @mcp.custom_route("/state", methods=["GET"])
     async def state(request: Request) -> Response:
         return JSONResponse(describe(station))
@@ -165,7 +186,8 @@ def build(station: Station, player: SpotifyPlayer, port: int):
         return JSONResponse(describe(station))
 
     app = mcp.streamable_http_app()
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    hosts = ["127.0.0.1", "localhost"] + ([host] if host else [])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     return app
 
 
@@ -218,7 +240,7 @@ def main() -> None:
     port = int(os.getenv("RADIO_PORT", "8899"))
     player = SpotifyPlayer(client)
     station = Station(player)
-    app = build(station, player, port)
+    app = build(station, player, port, os.getenv("RADIO_HOST"))
     print(f"Radio: http://127.0.0.1:{port}")
     print(f"MCP:   http://127.0.0.1:{port}/mcp")
     asyncio.run(serve(app, station, port))

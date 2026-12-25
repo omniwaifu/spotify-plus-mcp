@@ -1,7 +1,11 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<meta name="apple-mobile-web-app-title" content="Radio">
 <title>Radio</title>
 <style>
   :root {
@@ -10,6 +14,7 @@
     --text: light-dark(#161616, #f2f2f2);
     --muted: light-dark(#5f5f5f, #a6a6a6);
     --line: light-dark(#dcdcdc, #333);
+    --needle: light-dark(#d5381b, #ff5a3c);
     --problem: light-dark(#a32012, #ff9b8c);
   }
   * { box-sizing: border-box; }
@@ -17,8 +22,10 @@
   body {
     margin: 0 auto;
     max-width: 960px;
-    padding: 32px 24px 64px;
-    background: var(--bg);
+    padding: calc(32px + env(safe-area-inset-top)) 24px calc(64px + env(safe-area-inset-bottom));
+    background: color-mix(in oklab, var(--bg), var(--tint, var(--bg)) 14%);
+    min-height: 100dvh;
+    transition: background-color 1.5s;
     color: var(--text);
     font: 16px/1.5 system-ui, sans-serif;
   }
@@ -33,10 +40,18 @@
   #lists h2 { font-size: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
   #title { font-size: 32px; line-height: 1.15; text-wrap: balance; }
   #note { font-size: 24px; line-height: 1.4; margin: 24px 0; max-width: 30em; white-space: pre-line; }
-  progress { appearance: none; width: 100%; height: 4px; border: 0; display: block; margin-top: 16px; background: var(--line); }
-  progress::-webkit-progress-bar { background: var(--line); }
-  progress::-webkit-progress-value { background: var(--text); }
-  progress::-moz-progress-bar { background: var(--text); }
+  /* A tuning dial: a mark every 10 seconds, a taller one every minute. */
+  #dial {
+    height: 32px; position: relative; border-bottom: 1px solid var(--muted);
+    background:
+      repeating-linear-gradient(90deg, var(--text) 0 1px, transparent 1px var(--minute)) bottom / 100% 20px no-repeat,
+      repeating-linear-gradient(90deg, var(--muted) 0 1px, transparent 1px calc(var(--minute) / 6)) bottom / 100% 9px no-repeat;
+  }
+  #needle { position: absolute; inset: 0 auto 0 var(--at, 0%); width: 2px; background: var(--needle); }
+  /* Every new song gets the truck driver's gear shift. */
+  @keyframes shift { 0% { transform: translateY(14px); } 45% { transform: translateY(14px); } 60% { transform: translateY(-5px); } 100% { transform: none; } }
+  .shift { animation: shift .7s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .shift { animation: none; } body { transition: none; } }
   #times { display: flex; justify-content: space-between; font-size: 14px; font-variant-numeric: tabular-nums; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
   button, input {
@@ -74,13 +89,13 @@
 <p id="empty"></p>
 
 <main id="song" hidden>
-  <img id="art" alt="">
+  <img id="art" alt="" crossorigin="anonymous">
   <div>
     <h2 id="title"></h2>
     <p id="artists"></p>
     <p id="album" class="muted"></p>
     <p id="note" aria-live="polite"></p>
-    <progress id="bar" aria-label="Song progress"></progress>
+    <div id="dial" role="progressbar" aria-label="Song progress" aria-valuemin="0"><div id="needle"></div></div>
     <div id="times" class="muted"><span id="elapsed"></span><span id="length"></span></div>
     <div class="row">
       <button id="toggle" class="main"></button>
@@ -99,6 +114,7 @@
   <form id="request" class="row">
     <input id="message" autocomplete="off" aria-label="Message to the DJ" placeholder="Something slower, more like this…">
     <button>Tell the DJ</button>
+    <button type="button" id="headpat">Headpat</button>
   </form>
   <p id="delivery" class="muted" role="status"></p>
 </section>
@@ -136,18 +152,26 @@ function show(next) {
 
   $("song").hidden = !song;
   if (song) {
+    if ($("title").textContent !== song.title) {
+      $("title").classList.remove("shift");
+      void $("title").offsetWidth; // Restarts the animation.
+      $("title").classList.add("shift");
+    }
     for (const key of ["title", "artists", "album", "note"])
       if ($(key).textContent !== song[key]) $(key).textContent = song[key];
     if (song.art && $("art").src !== song.art) $("art").src = song.art;
     $("art").alt = `Cover of ${song.album}`;
     $("link").href = song.url;
-    $("bar").max = song.duration_ms;
+    $("dial").style.setProperty("--minute", `${60000 / song.duration_ms * 100}%`);
+    $("dial").setAttribute("aria-valuemax", Math.round(song.duration_ms / 1000));
     $("length").textContent = clock(song.duration_ms);
     $("toggle").textContent = { playing: "Pause", away: "Return to the show" }[state.status] ?? "Play";
   }
 
   $("talk").hidden = !state.show;
   chat(state.chat);
+  const pats = state.chat.filter(line => line.by === "listener" && line.text === "headpat").length;
+  $("headpat").textContent = pats ? `Headpat (${pats})` : "Headpat";
   $("delivery").textContent = !state.show || !state.unread_messages ? ""
     : state.dj_waiting ? "Sent to the DJ."
     : "The DJ hasn't seen this yet. If nothing changes, ask your AI app to check the radio.";
@@ -205,7 +229,9 @@ function tick() {
   if (!song) return;
   const elapsed = state.status === "playing" ? performance.now() - receivedAt : 0;
   const now = Math.min(song.progress_ms + elapsed, song.duration_ms);
-  $("bar").value = now;
+  $("dial").style.setProperty("--at", `${now / song.duration_ms * 100}%`);
+  $("dial").setAttribute("aria-valuenow", Math.floor(now / 1000));
+  $("dial").setAttribute("aria-valuetext", clock(now));
   $("elapsed").textContent = clock(now);
 }
 
@@ -235,6 +261,15 @@ async function send(action, extra = {}) {
 
 $("toggle").onclick = () => send(state.status === "playing" ? "pause" : "resume");
 $("skip").onclick = () => send("skip");
+$("headpat").onclick = () => send("message", { text: "headpat" });
+$("art").onload = () => {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext("2d");
+  context.drawImage($("art"), 0, 0, 1, 1);
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  document.body.style.setProperty("--tint", `rgb(${r} ${g} ${b})`);
+};
 $("stop").onclick = () => send("stop");
 $("request").onsubmit = async event => {
   event.preventDefault();

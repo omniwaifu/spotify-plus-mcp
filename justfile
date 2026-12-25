@@ -12,6 +12,17 @@ login:
 radio:
     RADIO_PORT={{port}} uv run spotify-plus-radio
 
+# Run the radio and share its page with your Tailscale devices
+phone:
+    #!/usr/bin/env sh
+    set -e
+    host=$(tailscale status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
+    tailscale serve --bg --https={{port}} http://127.0.0.1:{{port}}
+    trap 'tailscale serve --https={{port}} off' EXIT
+    trap 'exit 130' INT TERM
+    echo "Phone: https://$host:{{port}}"
+    RADIO_HOST=$host RADIO_PORT={{port}} uv run spotify-plus-radio
+
 # Open the radio page
 open:
     xdg-open http://127.0.0.1:{{port}}

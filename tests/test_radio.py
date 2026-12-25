@@ -293,3 +293,17 @@ async def test_page_rejects_other_sites(clock):
         assert rebound.status_code == 400
         form = await client.post("/control", content='{"action":"stop"}')
         assert form.status_code == 415
+
+
+async def test_phone_host_opens_the_page_but_not_the_dj_tools(clock):
+    station = Station(FakePlayer())
+    app = build(station, station.player, 8899, "box.example.ts.net")
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="https://box.example.ts.net:8899",
+        ) as client:
+            assert (await client.get("/")).status_code == 200
+            assert (await client.get("/manifest.webmanifest")).json()["name"] == "Radio"
+            assert (await client.get("/icon.png")).content.startswith(b"\x89PNG")
+            assert (await client.post("/mcp", json={})).status_code == 421
